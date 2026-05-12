@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ContextIsAllYouNeed — Ollama + Web Search</title>
+    <!-- Marked.js for Markdown rendering -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background: #0f0f1a;
+            color: #e0e0e0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Header */
+        .header {
+            background: linear-gradient(135deg, #1a1a2e, #16213e);
+            padding: 16px 24px;
+            border-bottom: 1px solid #2a2a4a;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .header h1 {
+            font-size: 1.3rem;
+            background: linear-gradient(90deg, #7c3aed, #3b82f6);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .header .badge {
+            font-size: 0.7rem;
+            background: #7c3aed;
+            color: white;
+            padding: 2px 8px;
+            border-radius: 10px;
+        }
+
+        /* Chat area */
+        .chat-container {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            max-width: 900px;
+            width: 100%;
+            margin: 0 auto;
+        }
+
+        .message {
+            display: flex;
+            gap: 12px;
+            animation: fadeIn 0.3s ease;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .message.user { flex-direction: row-reverse; }
+
+        .avatar {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.1rem;
+            flex-shrink: 0;
+        }
+        .message.user .avatar { background: #3b82f6; }
+        .message.bot .avatar { background: #7c3aed; }
+
+        .bubble {
+            max-width: 75%;
+            padding: 12px 16px;
+            border-radius: 16px;
+            line-height: 1.6;
+            font-size: 0.95rem;
+        }
+        .message.user .bubble {
+            background: #3b82f6;
+            color: white;
+            border-bottom-right-radius: 4px;
+        }
+        .message.bot .bubble {
+            background: #1e1e3a;
+            border: 1px solid #2a2a4a;
+            border-bottom-left-radius: 4px;
+        }
+
+        /* Markdown styles inside bot bubbles */
+        .message.bot .bubble table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+            font-size: 0.85rem;
+        }
+        .message.bot .bubble table th,
+        .message.bot .bubble table td {
+            border: 1px solid #3a3a5a;
+            padding: 6px 10px;
+            text-align: left;
+        }
+        .message.bot .bubble table th {
+            background: #2a2a4a;
+            color: #c4b5fd;
+            font-weight: 600;
+        }
+        .message.bot .bubble table tr:nth-child(even) {
+            background: #1a1a30;
+        }
+        .message.bot .bubble table tr:hover {
+            background: #252545;
+        }
+        .message.bot .bubble h1, .message.bot .bubble h2, .message.bot .bubble h3 {
+            color: #c4b5fd;
+            margin: 12px 0 6px 0;
+        }
+        .message.bot .bubble h1 { font-size: 1.2rem; }
+        .message.bot .bubble h2 { font-size: 1.05rem; }
+        .message.bot .bubble h3 { font-size: 0.95rem; }
+        .message.bot .bubble ul, .message.bot .bubble ol {
+            padding-left: 20px;
+            margin: 6px 0;
+        }
+        .message.bot .bubble li { margin: 2px 0; }
+        .message.bot .bubble code {
+            background: #2a2a4a;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 0.85rem;
+            color: #a5f3fc;
+        }
+        .message.bot .bubble pre {
+            background: #12122a;
+            padding: 10px;
+            border-radius: 8px;
+            overflow-x: auto;
+            margin: 8px 0;
+        }
+        .message.bot .bubble pre code {
+            background: none;
+            padding: 0;
+        }
+        .message.bot .bubble blockquote {
+            border-left: 3px solid #7c3aed;
+            padding-left: 12px;
+            margin: 8px 0;
+            color: #a0a0c0;
+            font-style: italic;
+        }
+        .message.bot .bubble hr {
+            border: none;
+            border-top: 1px solid #2a2a4a;
+            margin: 10px 0;
+        }
+        .message.bot .bubble a {
+            color: #60a5fa;
+            text-decoration: underline;
+        }
+
+        .bubble .time {
+            font-size: 0.7rem;
+            color: #888;
+            margin-top: 6px;
+        }
+
+        /* Sources */
+        .sources {
+            margin-top: 10px;
+            padding-top: 10px;
+            border-top: 1px solid #2a2a4a;
+        }
+        .sources-title {
+            font-size: 0.8rem;
+            color: #7c3aed;
+            margin-bottom: 6px;
+            font-weight: 600;
+        }
+        .source-link {
+            display: block;
+            font-size: 0.78rem;
+            color: #60a5fa;
+            text-decoration: none;
+            padding: 2px 0;
+            transition: color 0.2s;
+        }
+        .source-link:hover { color: #93c5fd; text-decoration: underline; }
+
+        /* Debug context panel */
+        .debug-toggle {
+            font-size: 0.75rem;
+            color: #7c3aed;
+            cursor: pointer;
+            margin-top: 8px;
+            display: inline-block;
+            user-select: none;
+        }
+        .debug-toggle:hover { text-decoration: underline; }
+        .debug-context {
+            display: none;
+            margin-top: 8px;
+            padding: 10px;
+            background: #12122a;
+            border: 1px solid #2a2a4a;
+            border-radius: 8px;
+            font-size: 0.78rem;
+            color: #a0a0c0;
+            max-height: 300px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            word-break: break-word;
+            line-height: 1.5;
+        }
+        .debug-context.visible { display: block; }
+
+        /* Typing indicator */
+        .typing {
+            display: flex;
+            gap: 4px;
+            padding: 8px 0;
+        }
+        .typing span {
+            width: 8px;
+            height: 8px;
+            background: #7c3aed;
+            border-radius: 50%;
+            animation: bounce 1.4s infinite;
+        }
+        .typing span:nth-child(2) { animation-delay: 0.2s; }
+        .typing span:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes bounce {
+            0%, 60%, 100% { transform: translateY(0); }
+            30% { transform: translateY(-8px); }
+        }
+
+        /* Input area */
+        .input-area {
+            background: #1a1a2e;
+            border-top: 1px solid #2a2a4a;
+            padding: 16px 20px;
+        }
+        .input-wrapper {
+            max-width: 900px;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .options-row {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            flex-wrap: wrap;
+        }
+        .toggle-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.85rem;
+        }
+        .toggle-group label { cursor: pointer; }
+
+        /* Toggle switch */
+        .switch {
+            position: relative;
+            width: 44px;
+            height: 24px;
+        }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: #3a3a5a;
+            border-radius: 24px;
+            transition: 0.3s;
+        }
+        .slider:before {
+            content: "";
+            position: absolute;
+            height: 18px;
+            width: 18px;
+            left: 3px;
+            bottom: 3px;
+            background: white;
+            border-radius: 50%;
+            transition: 0.3s;
+        }
+        .switch input:checked + .slider { background: #7c3aed; }
+        .switch input:checked + .slider:before { transform: translateX(20px); }
+
+        /* Nivel description */
+        .nivel-desc {
+            font-size: 0.75rem;
+            color: #8888aa;
+            font-style: italic;
+        }
+
+        /* Select */
+        .select-wrapper select {
+            background: #2a2a4a;
+            color: #e0e0e0;
+            border: 1px solid #3a3a5a;
+            padding: 4px 8px;
+            border-radius: 6px;
+            font-size: 0.85rem;
+            cursor: pointer;
+        }
+
+        .input-row {
+            display: flex;
+            gap: 10px;
+        }
+        .input-row textarea {
+            flex: 1;
+            background: #2a2a4a;
+            color: #e0e0e0;
+            border: 1px solid #3a3a5a;
+            border-radius: 12px;
+            padding: 12px 16px;
+            font-size: 0.95rem;
+            font-family: inherit;
+            resize: none;
+            outline: none;
+            transition: border-color 0.3s;
+            min-height: 48px;
+            max-height: 150px;
+        }
+        .input-row textarea:focus { border-color: #7c3aed; }
+
+        .send-btn {
+            background: linear-gradient(135deg, #7c3aed, #3b82f6);
+            color: white;
+            border: none;
+            border-radius: 12px;
+            padding: 0 20px;
+            font-size: 1.2rem;
+            cursor: pointer;
+            transition: transform 0.2s, opacity 0.2s;
+        }
+        .send-btn:hover { transform: scale(1.05); }
+        .send-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+        /* Welcome */
+        .welcome {
+            text-align: center;
+            padding: 60px 20px;
+            color: #6a6a8a;
+        }
+        .welcome h2 {
+            font-size: 1.5rem;
+            margin-bottom: 8px;
+            background: linear-gradient(90deg, #7c3aed, #3b82f6);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .welcome p { font-size: 0.9rem; }
+        .welcome .examples {
+            margin-top: 20px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            justify-content: center;
+        }
+        .welcome .examples button {
+            background: #1e1e3a;
+            border: 1px solid #2a2a4a;
+            color: #a0a0c0;
+            padding: 8px 16px;
+            border-radius: 20px;
+            cursor: pointer;
+            font-size: 0.85rem;
+            transition: all 0.2s;
+        }
+        .welcome .examples button:hover {
+            border-color: #7c3aed;
+            color: #e0e0e0;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1>🧠 ContextIsAllYouNeed</h1>
+        <span class="badge">Ollama + Web</span>
+    </div>
+
+    <div class="chat-container" id="chatContainer">
+        <div class="welcome" id="welcome">
+            <h2>ContextIsAllYouNeed</h2>
+            <p>Ask anything. Enable web search for real-time, sourced answers.</p>
+            <div class="examples">
+                <button onclick="setPrompt('What time is it in Valencia, Spain right now?')">🕐 Time in Valencia</button>
+                <button onclick="setPrompt('What is the weather in Madrid today?')">🌤️ Weather in Madrid</button>
+                <button onclick="setPrompt('What are the colors of the Ecuador flag?')">🇪🇨 Ecuador Flag</button>
+                <button onclick="setPrompt('Explain what artificial intelligence is')">🤖 What is AI?</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="input-area">
+        <div class="input-wrapper">
+            <div class="options-row">
+                <div class="toggle-group">
+                    <label class="switch">
+                        <input type="checkbox" id="internetToggle" checked>
+                        <span class="slider"></span>
+                    </label>
+                    <label for="internetToggle">🔍 Web search</label>
+                </div>
+                <div class="toggle-group select-wrapper">
+                    <label>⚙️ Level:</label>
+                    <select id="nivelSelect">
+                        <option value="low" selected>Low — Deterministic</option>
+                        <option value="medium">Medium — Balanced</option>
+                        <option value="high">High — Creative</option>
+                    </select>
+                    <span id="nivelDesc" class="nivel-desc">🎯 Minimal randomness, highly consistent answers.</span>
+                </div>
+            </div>
+            <div class="input-row">
+                <textarea id="promptInput" placeholder="Type your question..." rows="1"></textarea>
+                <button class="send-btn" id="sendBtn" onclick="sendMessage()">➤</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const chatContainer = document.getElementById('chatContainer');
+        const promptInput = document.getElementById('promptInput');
+        const sendBtn = document.getElementById('sendBtn');
+        const internetToggle = document.getElementById('internetToggle');
+        const nivelSelect = document.getElementById('nivelSelect');
+        const nivelDesc = document.getElementById('nivelDesc');
+        const welcome = document.getElementById('welcome');
+
+        // Profile descriptions
+        const nivelDescriptions = {
+            low: '🎯 Low randomness, mostly consistent answers.',
+            medium: '⚖️ Moderate randomness with varied responses.',
+            high: '💡 Maximum randomness with highly varied responses.'
+        };
+
+        nivelSelect.addEventListener('change', () => {
+            nivelDesc.textContent = nivelDescriptions[nivelSelect.value] || '';
+        });
+
+        // Auto-resize textarea
+        promptInput.addEventListener('input', () => {
+            promptInput.style.height = 'auto';
+            promptInput.style.height = Math.min(promptInput.scrollHeight, 150) + 'px';
+        });
+
+        // Send on Enter (Shift+Enter for new line)
+        promptInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        });
+
+        function setPrompt(text) {
+            promptInput.value = text;
+            promptInput.focus();
+            promptInput.style.height = 'auto';
+            promptInput.style.height = Math.min(promptInput.scrollHeight, 150) + 'px';
+        }
+
+        function addMessage(role, content, time, sources, contextoWeb) {
+            if (welcome) welcome.style.display = 'none';
+
+            const div = document.createElement('div');
+            div.className = `message ${role}`;
+
+            const avatar = document.createElement('div');
+            avatar.className = 'avatar';
+            avatar.textContent = role === 'user' ? '👤' : '🤖';
+
+            const bubble = document.createElement('div');
+            bubble.className = 'bubble';
+
+            // Render Markdown with marked.js
+            let html = marked.parse(content);
+
+            let timeHtml = '';
+            if (time !== undefined) {
+                timeHtml = `<div class="time">⏱️ ${time}s</div>`;
+            }
+
+            let sourcesHtml = '';
+            if (sources && sources.length > 0) {
+                sourcesHtml = '<div class="sources"><div class="sources-title">🔗 Sources:</div>';
+                sources.forEach(s => {
+                    sourcesHtml += `<a class="source-link" href="${s.link}" target="_blank" rel="noopener">${s.title}</a>`;
+                });
+                sourcesHtml += '</div>';
+            }
+
+            let debugHtml = '';
+            if (contextoWeb && contextoWeb.trim()) {
+                const debugId = 'debug-' + Date.now();
+                debugHtml = `<span class="debug-toggle" onclick="document.getElementById('${debugId}').classList.toggle('visible')">📄 View retrieved page text</span>`;
+                debugHtml += `<div class="debug-context" id="${debugId}">${contextoWeb.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</div>`;
+            }
+
+            bubble.innerHTML = html + timeHtml + sourcesHtml + debugHtml;
+
+            div.appendChild(avatar);
+            div.appendChild(bubble);
+            chatContainer.appendChild(div);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        function showTyping() {
+            if (welcome) welcome.style.display = 'none';
+
+            const div = document.createElement('div');
+            div.className = 'message bot';
+            div.id = 'typingIndicator';
+
+            const avatar = document.createElement('div');
+            avatar.className = 'avatar';
+            avatar.textContent = '🤖';
+
+            const bubble = document.createElement('div');
+            bubble.className = 'bubble';
+            bubble.innerHTML = '<div class="typing"><span></span><span></span><span></span></div>';
+
+            div.appendChild(avatar);
+            div.appendChild(bubble);
+            chatContainer.appendChild(div);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        function removeTyping() {
+            const el = document.getElementById('typingIndicator');
+            if (el) el.remove();
+        }
+
+        async function sendMessage() {
+            const prompt = promptInput.value.trim();
+            if (!prompt) return;
+
+            const useInternet = internetToggle.checked;
+            const level = nivelSelect.value;
+
+            // Add user message
+            addMessage('user', prompt);
+            promptInput.value = '';
+            promptInput.style.height = 'auto';
+
+            // Show typing indicator
+            sendBtn.disabled = true;
+            showTyping();
+
+            try {
+                const response = await fetch('/api/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        prompt: prompt,
+                        use_internet: useInternet,
+                        thinking_level: level
+                    })
+                });
+
+                const data = await response.json();
+                removeTyping();
+
+                if (data.error) {
+                    addMessage('bot', `❌ Error: ${data.error}`);
+                } else {
+                    addMessage('bot', data.response, data.elapsed, data.sources, data.web_context);
+                }
+            } catch (err) {
+                removeTyping();
+                addMessage('bot', `❌ Connection error: ${err.message}`);
+            }
+
+            sendBtn.disabled = false;
+        }
+    </script>
+</body>
+</html>
